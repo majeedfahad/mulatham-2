@@ -40,6 +40,11 @@ class QuestionController extends Controller
      */
     public function store(Request $request)
     {
+        // Only real images are accepted as question images (any file type was accepted before).
+        $request->validate([
+            'question_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp,gif', 'max:5120'],
+        ]);
+
         try {
             $imagePath = null;
             if ($request->hasFile('question_image')) {

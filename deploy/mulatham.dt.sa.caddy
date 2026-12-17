@@ -1,0 +1,7 @@
+# mulatham.dt.sa -> mulatham app (web) + reverb (websockets on /app*)
+mulatham.dt.sa {
+	encode zstd gzip
+	@ws path /app /app/* /apps /apps/*
+	reverse_proxy @ws mulatham-reverb-1:8080
+	reverse_proxy mulatham-app-1:80
+}

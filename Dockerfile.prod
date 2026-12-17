@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+# Mulatham production image: nginx + php-fpm 8.2 under supervisord.
+# Same image runs app (web), reverb (websocket) and scheduler.
+FROM composer:2 AS vendor
+WORKDIR /app
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction --ignore-platform-reqs
+COPY . .
+RUN composer dump-autoload --optimize --no-dev --no-scripts
+
+FROM node:20-alpine AS assets
+WORKDIR /app
+# VITE_* values are baked into the JS bundle at build time (browser -> Reverb).
+ARG VITE_REVERB_APP_KEY
+ARG VITE_REVERB_HOST=mulatham.dt.sa
+ARG VITE_REVERB_PORT=443
+ARG VITE_REVERB_SCHEME=https
+ARG VITE_POSTHOG_API_KEY
+ARG VITE_POSTHOG_HOST
+ENV VITE_REVERB_APP_KEY=$VITE_REVERB_APP_KEY VITE_REVERB_HOST=$VITE_REVERB_HOST \
+    VITE_REVERB_PORT=$VITE_REVERB_PORT VITE_REVERB_SCHEME=$VITE_REVERB_SCHEME \
+    VITE_POSTHOG_API_KEY=$VITE_POSTHOG_API_KEY VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+COPY --from=vendor /app/vendor ./vendor
+RUN npm run build
+
+FROM php:8.2-fpm-bookworm
+ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+RUN apt-get update && apt-get install -y --no-install-recommends nginx supervisor curl \
+ && install-php-extensions gd pdo_mysql intl zip bcmath exif opcache pcntl mbstring \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* /etc/nginx/sites-enabled/default
+COPY docker/prod/php.ini /usr/local/etc/php/conf.d/zz-app.ini
+COPY docker/prod/fpm.conf /usr/local/etc/php-fpm.d/zz-app.conf
+COPY docker/prod/nginx.conf /etc/nginx/conf.d/app.conf
+COPY docker/prod/supervisord.conf /etc/supervisor/conf.d/app.conf
+COPY --chmod=0755 docker/prod/entrypoint.sh /usr/local/bin/entrypoint
+WORKDIR /var/www
+COPY --chown=www-data:www-data . .
+COPY --chown=www-data:www-data --from=vendor /app/vendor ./vendor
+COPY --chown=www-data:www-data --from=assets /app/public/build ./public/build
+RUN rm -f public/hot && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs storage/app/public bootstrap/cache \
+ && chown -R www-data:www-data storage bootstrap/cache \
+ && ln -sfn /var/www/storage/app/public public/storage
+EXPOSE 80
+ENTRYPOINT ["entrypoint"]
+CMD ["supervisord", "-n", "-c", "/etc/supervisor/supervisord.conf"]
