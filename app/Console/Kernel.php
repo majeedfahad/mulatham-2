@@ -12,8 +12,8 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule): void
     {
-        // Send daily Telegram report at 11 PM (Saudi time is UTC+3)
-        $schedule->command('telegram:daily-report')->dailyAt('23:00')->timezone('Asia/Riyadh');
+        // Daily Telegram report disabled (was sending daily even with 0 games)
+        // $schedule->command('telegram:daily-report')->dailyAt('23:00')->timezone('Asia/Riyadh');
 
         // Cleanup idle rooms every hour
         $schedule->command('rooms:cleanup-idle')->hourly();
